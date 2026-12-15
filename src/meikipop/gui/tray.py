@@ -85,6 +85,12 @@ class TrayIcon(QSystemTrayIcon):
         self.scan_area_action_group.addAction(region_action)
         self.scan_area_actions.append(region_action)
 
+        mouse_action = scan_area_menu.addAction("Screen Under Mouse")
+        mouse_action.setCheckable(True)
+        mouse_action.setData('mouse')
+        self.scan_area_action_group.addAction(mouse_action)
+        self.scan_area_actions.append(mouse_action)
+
         for i, res in enumerate(self.screen_manager.get_screens()):
             action = scan_area_menu.addAction(f"Screen {i} ({res['width']}x{res['height']})")
             action.setCheckable(True)
@@ -158,6 +164,11 @@ class TrayIcon(QSystemTrayIcon):
                     config.save()
             else:
                 self.update_scan_area_check()
+        elif selected_id == 'mouse':
+            self.screen_manager.set_scan_follow_mouse()
+            if config.scan_region != 'mouse':
+                config.scan_region = 'mouse'
+                config.save()
         else:  # It's a screen index
             index = int(selected_id)
             if str(index) != config.scan_region:

@@ -6,6 +6,7 @@ import time
 from PIL import Image
 
 from meikipop.config.config import config, IS_WAYLAND
+from meikipop.gui.magpie_manager import magpie_manager
 from meikipop.gui.region_selector import RegionSelector
 
 if IS_WAYLAND:
@@ -24,12 +25,15 @@ class ScreenManager(threading.Thread):
         super().__init__(daemon=True, name="ScreenManager")
         self.shared_state = shared_state
         self.monitor = None
+        self.follow_mouse = False
         self.last_ocr_put_time = 0.0
         self.last_screenshot = None
         self.last_mouse_pos = None
         self.input_loop = input_loop
         if config.scan_region == "region":
             self.set_scan_region()
+        elif config.scan_region == "mouse":
+            self.set_scan_follow_mouse()
         else:
             try:
                 screen_idx = int(config.scan_region)
@@ -68,7 +72,7 @@ class ScreenManager(threading.Thread):
                 with self.shared_state.screen_lock:
                     logger.debug("...successfully acquired lock by screenmanager")
                     start_time = time.perf_counter()
-                    screenshot = self.take_screenshot()
+                    screenshot, geometry = self.take_screenshot()
                 logger.debug("...successfully released lock by screenmanager")
                 processing_duration = time.perf_counter() - start_time
                 logger.debug(f"Screenshot {screenshot.size} complete in {processing_duration:.2f}s")
@@ -81,7 +85,7 @@ class ScreenManager(threading.Thread):
                 self.last_screenshot = screenshot
                 self.last_mouse_pos = self.input_loop.get_mouse_pos()
                 img = Image.frombytes("RGB", screenshot.size, screenshot.bgra, "raw", "BGRX")
-                self.shared_state.ocr_queue.put(img)
+                self.shared_state.ocr_queue.put((img, geometry))
                 self.last_ocr_put_time = time.perf_counter()
             except:
                 logger.exception("An unexpected error occurred in the screenshot loop. Continuing...")
@@ -89,13 +93,40 @@ class ScreenManager(threading.Thread):
         logger.debug("Screenshot thread stopped.")
 
     def take_screenshot(self):
+        # returns the screenshot together with the geometry it was taken from, so hit scans of the
+        # resulting ocr stay correct even if the scan area changes (e.g. follow-mouse) in the meantime
         with mss.mss() as sct:
-            sct_img = sct.grab(self.monitor)
-            return sct_img
+            if self.follow_mouse:
+                monitor = self._get_monitor_under_mouse(sct.monitors)
+                if monitor != self.monitor:
+                    logger.debug(f"Mouse moved to screen {monitor}")
+                self.monitor = monitor
+            monitor = self.monitor
+            sct_img = sct.grab(monitor)
+            return sct_img, (monitor["left"], monitor["top"], monitor["width"], monitor["height"])
+
+    def _get_monitor_under_mouse(self, monitors):
+        # same coordinate space as the hit scan
+        x, y = magpie_manager.transform_raw_to_visual(self.input_loop.get_mouse_pos(), 1)
+        screens = monitors[1:] or monitors  # monitors[0] is the combined virtual screen
+
+        def distance_sq(m):  # 0 if the mouse is on this screen
+            dx = max(m["left"] - x, 0, x - (m["left"] + m["width"] - 1))
+            dy = max(m["top"] - y, 0, y - (m["top"] + m["height"] - 1))
+            return dx * dx + dy * dy
+
+        return min(screens, key=distance_sq)
+
+    def set_scan_follow_mouse(self):
+        logger.info("Set scan area to the screen under the mouse")
+        self.follow_mouse = True
+        with mss.mss() as sct:
+            self.monitor = self._get_monitor_under_mouse(sct.monitors)
 
     def set_scan_region(self):
         scan_rect = RegionSelector.get_region()
         if scan_rect:
+            self.follow_mouse = False
             logger.info(f"Set scan area to region {scan_rect}")
             self.monitor = {"top": scan_rect.y(), "left": scan_rect.x(), "width": scan_rect.width(),
                             "height": scan_rect.height()}
@@ -108,15 +139,10 @@ class ScreenManager(threading.Thread):
         logger.info(f"Set scan area to screen {screen_index}")
         with mss.mss() as sct:
             if screen_index < len(sct.monitors):
-                logger.info(f"Set scan area to screen {screen_index}")
+                self.follow_mouse = False
                 self.monitor = sct.monitors[screen_index]
             else:
                 logger.error(f"Cannot set scan screen: index {screen_index} is out of bounds.")
-
-    def get_scan_geometry(self):
-        if not self.monitor:
-            return 0, 0, 0, 0
-        return self.monitor["left"], self.monitor["top"], self.monitor["width"], self.monitor["height"]
 
     def force_screenshot_trigger(self):
         self.last_screenshot = None
