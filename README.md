@@ -13,7 +13,7 @@ https://github.com/user-attachments/assets/a1834197-3059-438c-a2dc-716e8ec9078f
 *   **blazingly fast:** the dictionary is pre-processed into a highly optimized format for instant lookups. the ui is designed to be lightweight and responsive.
 *   **simple & intuitive:** just point your mouse and press a hotkey. that's it.
 *   **highly customizable:** change the hotkey, theme, colors, and layout to create your perfect reading experience.
-*   **region or fullscreen:** scan your entire screen or select a specific region (like a game window or manga page) to improve performance.
+*   **region or fullscreen:** scan your entire screen, the screen under your mouse or select a specific region (like a game window or manga page) to improve performance.
 *   **pluggable ocr backend:** lets you choose whatever ocr suits you best. whether you want the highest accuracy remote ocr, that runs great even on low-end hardware or you want blazingly fast and private local ocr.
 
 ## philosophy & limitations
@@ -99,6 +99,8 @@ here are some tips and recommendations:
 3.  move your mouse over any japanese text on your screen.
 4.  a popup with dictionary entries will appear.
 5.  **right-click the system tray icon** to open the settings, reselect the scan region, change the ocr provider or quit the application.
+
+the scan area can also be set via `scan_region` in `config.ini`: `region` (custom region), `mouse` (the screen under your mouse, useful for multi-monitor setups) or a screen index (`1`, `2`, ...; `0` scans all screens at once).
 
 ## configuration
 

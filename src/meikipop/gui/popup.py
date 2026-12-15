@@ -18,6 +18,11 @@ if IS_MACOS:
         import Quartz
     except ImportError:
         Quartz = None
+    try:
+        import objc
+        import AppKit
+    except ImportError:
+        objc = AppKit = None
 
 logger = logging.getLogger(__name__)
 
@@ -427,8 +432,10 @@ class Popup(QWidget):
         logger.debug("...successfully acquired lock by show_popup")
 
         self._store_active_window_on_mac()
+        self._join_all_spaces_on_mac()  # must happen before show(), or macOS switches back to the popup's space
         self.show()
         if IS_MACOS:
+            self._join_all_spaces_on_mac()
             self.raise_()
 
         self.is_visible = True
@@ -439,6 +446,29 @@ class Popup(QWidget):
         # By setting is_calibrated to False, the main loop will automatically
         # run _calibrate_empirically() again with the new font settings.
         self.is_calibrated = False
+
+    def _join_all_spaces_on_mac(self):
+        """Show the popup on the active space (incl. fullscreen apps) instead of switching
+        back to the space it was first shown on (macOS only)."""
+        if not IS_MACOS or not objc or not AppKit:
+            return
+        try:
+            ns_view = objc.objc_object(c_void_p=int(self.winId()))
+            ns_window = ns_view.window()
+            if ns_window is None:
+                return
+            behavior = (AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces |
+                        AppKit.NSWindowCollectionBehaviorStationary |
+                        AppKit.NSWindowCollectionBehaviorIgnoresCycle |
+                        AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
+            if ns_window.collectionBehavior() & behavior != behavior:
+                ns_window.setCollectionBehavior_(behavior)
+            # float above fullscreen windows; keep visible while meikipop is not the active app
+            if ns_window.level() < AppKit.NSStatusWindowLevel:
+                ns_window.setLevel_(AppKit.NSStatusWindowLevel)
+            ns_window.setHidesOnDeactivate_(False)
+        except Exception as e:
+            logger.warning(f"Failed to make popup visible on all spaces: {e}")
 
     def _store_active_window_on_mac(self):
         """Store the currently active window for focus restoration (macOS only)."""

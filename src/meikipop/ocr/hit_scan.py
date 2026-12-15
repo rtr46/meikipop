@@ -21,21 +21,23 @@ class HitScanner(threading.Thread):
         logger.debug("HitScanner thread started.")
         while self.shared_state.running:
             try:
-                ocr_result = self.shared_state.hit_scan_queue.get()
+                item = self.shared_state.hit_scan_queue.get()
                 if not self.shared_state.running: break
                 logger.debug("HitScanner: Triggered")
-                hit_scan_result = self.hit_scan(ocr_result)
+                ocr_result, geometry = item if item else (None, None)
+                hit_scan_result = self.hit_scan(ocr_result, geometry)
                 self.shared_state.lookup_queue.put(hit_scan_result)
             except:
                 logger.exception("An unexpected error occurred in the hit scan loop. Continuing...")
         logger.debug("HitScanner thread stopped.")
 
-    def hit_scan(self, paragraphs: List[Paragraph]):
-        if not paragraphs:
+    def hit_scan(self, paragraphs: List[Paragraph], geometry):
+        """geometry is the (left, top, width, height) of the screenshot the paragraphs were read from."""
+        if not paragraphs or not geometry:
             return None
 
         mouse_x, mouse_y = magpie_manager.transform_raw_to_visual(self.input_loop.get_mouse_pos(), 1)
-        mouse_off_x, mouse_off_y, img_w, img_h = self.screen_manager.get_scan_geometry()
+        mouse_off_x, mouse_off_y, img_w, img_h = geometry
         relative_x = mouse_x - mouse_off_x
         relative_y = mouse_y - mouse_off_y
         norm_x, norm_y = relative_x / img_w, relative_y / img_h

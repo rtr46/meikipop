@@ -1,5 +1,6 @@
 # meikipop/main.py
 import argparse
+import logging
 import signal
 import sys
 import threading
@@ -8,7 +9,7 @@ from PyQt6.QtCore import qInstallMessageHandler
 from PyQt6.QtWidgets import QApplication
 
 from meikipop.utils.logger import setup_logging
-from meikipop.config.config import APP_NAME, APP_VERSION
+from meikipop.config.config import APP_NAME, APP_VERSION, IS_MACOS
 from meikipop.dictionary.lookup import Lookup
 from meikipop.gui.input import InputLoop
 from meikipop.gui.popup import Popup
@@ -44,6 +45,19 @@ class SharedState:
         self.screen_lock = threading.RLock()
 
 
+def make_accessory_app_on_mac():
+    # run as accessory app (no dock icon/menu bar) - macos only shows windows of accessory apps
+    # on top of other apps' fullscreen spaces
+    if not IS_MACOS:
+        return
+    try:
+        import AppKit
+        AppKit.NSApplication.sharedApplication().setActivationPolicy_(
+            AppKit.NSApplicationActivationPolicyAccessory)
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"Failed to set macOS activation policy: {e}")
+
+
 def run_gui():
     setup_logging()
     shared_state = SharedState()
@@ -53,6 +67,7 @@ def run_gui():
 
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    make_accessory_app_on_mac()
 
     input_loop = InputLoop(shared_state)
     popup_window = Popup(shared_state, input_loop)
